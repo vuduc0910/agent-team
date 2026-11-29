@@ -16,16 +16,20 @@ flowchart TD
     P --> TW["4 · agent-team:tester WRITE · sonnet<br/>tests from the contract, no waiting"]
     C --> TR
     TW --> TR["5 · Leader checks the contract and the build<br/>tester RUN, resumed<br/>screenshots → .team/validation/&lt;task&gt;/"]
-    C -- "auth, money, concurrency only" --> V["6 · jev-opus-kit:jev-verifier<br/>jev check every claim<br/>same message as step 5"]
+    C --> RV["6 · agent-team:reviewer · opus<br/>independent review of the diff<br/>same message as step 5"]
+    C -- "auth, money, concurrency only" --> V["7 · jev-opus-kit:jev-verifier<br/>jev check every claim<br/>same message as step 5"]
     TR -- "FAIL, max 2 rounds, resume coder" --> C
+    RV -- "BLOCK finding, max 2 rounds, resume coder" --> C
     V -- "ESCALATE, max 2 rounds, resume member" --> C
-    TR -- "PASS" --> F["7 · Leader reports to user"]
+    TR -- "PASS" --> F["8 · Leader reports to user"]
+    RV -- "APPROVE" --> F
     V -- "PASS" --> F
     DB[(".team/agent-log.sqlite")]
     RS -.-> DB
     C -. "hook PostToolUse Agent" .-> DB
     TW -.-> DB
     TR -.-> DB
+    RV -.-> DB
     V -.-> DB
     F -. "hook Stop" .-> DB
 ```
@@ -40,11 +44,13 @@ flowchart TD
 | 3 Plan | Leader reads the spans from Trail, or codegraph, or Grep, and writes the contract | | sub-tasks with score ≥ 2 | table: Rank, Agent, Files owned, Brief with contract and line ranges |
 | 4 Send | `agent-team:coder` ×1..5, `agent-team:tester` WRITE, coder effort medium, tester effort high | opus, sonnet | brief with contract, conventions, `path:start-end` ranges, commands | diff + check; test file |
 | 5 Integrate and run | Leader checks every boundary against the contract and runs the build, then `agent-team:tester` RUN, resumed with SendMessage | sonnet | task name | PASS/FAIL, screenshot paths |
-| 6 Check | `jev-opus-kit:jev-verifier`, only for a change to authentication, money, or concurrency, sent in the same message as step 5 | plugin | coder reports + criteria | PASS, or ESCALATE with flagged claims |
-| 7 Report | Leader, then `trail note` and `trail check` | | | files, tests, screenshot folder, Jev verdict, member tokens, a learning |
+| 6 Review | `agent-team:reviewer`, sent in the same message as step 5, without the coder reports | opus, effort high | goal, criteria, contract, changed files, diff command | APPROVE, or CHANGES with BLOCK and NOTE findings |
+| 7 Check | `jev-opus-kit:jev-verifier`, only for a change to authentication, money, or concurrency, sent in the same message as step 5 | plugin | coder reports + criteria | PASS, or ESCALATE with flagged claims |
+| 8 Report | Leader, then `trail note` and `trail check` | | | files, tests, screenshot folder, review result, Jev verdict, member tokens, a learning |
 
 ## Thresholds
 
+- Reviewer: every pipeline run. A `BLOCK` finding starts a fix round. A `NOTE` finding goes in the report.
 - Pipeline: a task that changes 5 or more files. A smaller task stays with one agent unless the user asks for the pipeline.
 - Verifier: only for a change that touches authentication, money, or concurrency.
 - `jev rank`: score ≥ 2 goes now, 1 to under 2 is deferred, under 1 is dropped. Confidence under 0.6: the Leader decides.

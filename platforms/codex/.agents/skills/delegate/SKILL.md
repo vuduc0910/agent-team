@@ -1,6 +1,6 @@
 ---
 name: delegate
-description: Run the Leader pipeline on a task. The pipeline has 7 steps. Analyze the task. Send a task that is not clean to research. Rank the sub-tasks with jev rank when there are more than 5. Write a plan. Send up to 5 coders in parallel with a Playwright tester. Run the tests with screenshots. Check every claim with the verifier when the change touches authentication, money, or concurrency. Report. Use this skill at the start of a task that changes 5 or more files. Do not use this skill for a task that changes fewer than 5 files, unless the user asks for the pipeline. Invoke as $delegate <task>.
+description: Run the Leader pipeline on a task. The pipeline has 8 steps. Analyze the task. Send a task that is not clean to research. Rank the sub-tasks with jev rank when there are more than 5. Write a plan. Send up to 5 coders in parallel with a Playwright tester. Run the tests with screenshots. Review the diff with an independent reviewer. Check every claim with the verifier when the change touches authentication, money, or concurrency. Report. Use this skill at the start of a task that changes 5 or more files. Do not use this skill for a task that changes fewer than 5 files, unless the user asks for the pipeline. Invoke as $delegate <task>.
 ---
 
 # Delegate
@@ -64,14 +64,14 @@ Rules:
   5. The report format.
 - Name in each brief the project skills and rule files whose scope matches the files that the member changes.
 - Write the contract before the briefs. The contract lists every boundary between two members. For each boundary it gives the function name and signature, the type, and the route with its response. It also gives the `data-testid` or selector and the expected text or state. Put the contract in every brief. Coders implement the contract exactly. The tester writes the tests against the contract.
-- Decide if the change touches authentication, money, or concurrency. Write the answer in the plan. Step 5 and step 6 use it.
+- Decide if the change touches authentication, money, or concurrency. Write the answer in the plan. Step 5 and step 7 use it.
 - The tester brief has the acceptance criteria, the task name, the dev server command, and the base URL. For each criterion it gives the route or URL and the expected text or state.
 
 ## 4. Send
 
 Send every coder brief and the tester brief (mode WRITE) in one message. Then wait for every report. The tester writes the tests from the contract while the coders work. It does not wait for the code.
 
-## 5. Integrate and run tests
+## 5. Integrate, run tests, and start the review
 
 When every coder reports, check the integration yourself before any test runs:
 
@@ -81,19 +81,30 @@ When every coder reports, check the integration yourself before any test runs:
 
 If a boundary does not match or the check fails, send the exact mismatch to the coder that owns the file. Then check again.
 
-When the check passes, send `tester` a brief in mode RUN with the task name. Codex has no documented call that sends a follow-up to an existing agent thread, so this is a new `tester` spawn.
+When the check passes, make these calls in one message:
 
-If the plan says that the change touches authentication, money, or concurrency, make a second call in the same message. Send `verifier` a brief with every coder report and the acceptance criteria. Do not wait for the test result.
+- Send `tester` a brief in mode RUN with the task name. Codex has no documented call that sends a follow-up to an existing agent thread, so this is a new `tester` spawn.
+- Send `reviewer` a brief with the goal, the acceptance criteria, the contract, the changed files, and the diff command. Do not include the coder reports. The review is independent. In a later round this is a new `reviewer` spawn, so send the full brief again.
+- If the plan says that the change touches authentication, money, or concurrency, send `verifier` a brief with every coder report and the acceptance criteria.
 
-## 6. Check with Jev
+Do not wait for the test result before you send the reviewer or the verifier.
 
-The verifier runs only for a change that touches authentication, money, or concurrency. It splits the reports into claims and scores each claim with `jev check`. Read the test result. When the verifier ran, read its result too.
+## 6. Review
 
-- All tests pass, and the verifier result is `PASS` or the verifier did not run: continue at step 7.
-- A test fails: send a new brief to a `coder` for the file that failed. The brief is the original brief of the coder that owns the file, plus the failure output. When the coder reports, repeat step 5. Do this at most 2 times. If a test still fails, stop. Tell the user and include the output.
+The reviewer reads the diff and returns `APPROVE` or `CHANGES`. Each finding is `BLOCK` or `NOTE`. Read the test result and the review result together:
+
+- All tests pass and the review result is `APPROVE`: continue at step 7.
+- A test fails, or the review has a `BLOCK` finding: send a new brief to a `coder` for the file. The brief is the original brief of the coder that owns the file, plus the failure output and the `BLOCK` findings. When the coder reports, repeat step 5. Do this at most 2 times. If a test still fails or a `BLOCK` finding remains, stop. Tell the user and include the output and the findings.
+- A `NOTE` finding does not start a new round. Keep it for the report.
+
+## 7. Check with Jev
+
+The verifier runs only for a change that touches authentication, money, or concurrency. For any other change, continue at step 8. The verifier splits the coder reports into claims and scores each claim with `jev check`.
+
+- The result is `PASS`: continue at step 8.
 - The result is `ESCALATE`: send a new brief to a member of the same type as the member that made the flagged claim. The brief is the original brief, the flagged claims, and the full file. When the member reports, repeat step 5. Do this at most 2 times. If a claim is still flagged, tell the user and include the flagged claims.
 
-## 7. Report to the user
+## 8. Report to the user
 
 Tell the user:
 
@@ -101,6 +112,7 @@ Tell the user:
 - The files that changed.
 - The test results.
 - The screenshot folder.
+- The review result and each `NOTE` finding.
 - The verifier result and the number of flagged claims, when the verifier ran.
 
 Design decisions and this summary stay with you.

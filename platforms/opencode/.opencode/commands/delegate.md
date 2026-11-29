@@ -1,5 +1,5 @@
 ---
-description: Run the Leader pipeline on a task. The pipeline has 7 steps. Analyze the task. Send a task that is not clean to research. Rank the sub-tasks with jev rank when there are more than 5. Write a plan. Send up to 5 coders in parallel with a Playwright tester. Run the tests with screenshots. Check every claim with jev check when the change touches authentication, money, or concurrency. Report. Use this command at the start of a task that changes 5 or more files. Invoke as /delegate <task>.
+description: Run the Leader pipeline on a task. The pipeline has 8 steps. Analyze the task. Send a task that is not clean to research. Rank the sub-tasks with jev rank when there are more than 5. Write a plan. Send up to 5 coders in parallel with a Playwright tester. Run the tests with screenshots. Review the diff with an independent reviewer. Check every claim with jev check when the change touches authentication, money, or concurrency. Report. Use this command at the start of a task that changes 5 or more files. Invoke as /delegate <task>.
 ---
 
 Task: `$ARGUMENTS`. If there are no arguments, use the last task that the user gave in this conversation.
@@ -59,14 +59,14 @@ Rules:
   5. The report format.
 - Name in each brief the project skills and rule files whose scope matches the files that the member changes.
 - Write the contract before the briefs. The contract lists every boundary between two members. For each boundary it gives the function name and signature, the type, and the route with its response. It also gives the `data-testid` or selector and the expected text or state. Put the contract in every brief. Coders implement the contract exactly. The tester writes the tests against the contract.
-- Decide if the change touches authentication, money, or concurrency. Write the answer in the plan. Step 5 and step 6 use it.
+- Decide if the change touches authentication, money, or concurrency. Write the answer in the plan. Step 5 and step 7 use it.
 - The tester brief has the acceptance criteria, the task name, the dev server command, and the base URL. For each criterion it gives the route or URL and the expected text or state.
 
 ## 4. Send
 
 Send every coder brief and the tester brief (mode WRITE) in one turn. Use one Task tool call for each brief, so the members run in parallel. Each result starts with `<task id="...">`. Note this id for each member. The id is the `task_id` that resumes the member in step 5 and step 6. The tester writes the tests from the contract while the coders work. It does not wait for the code.
 
-## 5. Integrate and run tests
+## 5. Integrate, run tests, and start the review
 
 When every coder reports, check the integration yourself before any test runs:
 
@@ -76,13 +76,25 @@ When every coder reports, check the integration yourself before any test runs:
 
 If a boundary does not match or the check fails, send the exact mismatch to the coder that owns the file. Then check again.
 
-When the check passes, resume the tester that wrote the tests. Call the Task tool with `subagent_type: tester`, the `task_id` of the tester, and a brief in mode RUN with the task name. Do not start a new tester. A new tester must read the tests again.
+When the check passes, do these actions in one turn:
 
-If the plan says that the change touches authentication, money, or concurrency, run the `jev check` calls of step 6 in the same turn. Do not wait for the test result.
+- Resume the tester that wrote the tests. Call the Task tool with `subagent_type: tester`, the `task_id` of the tester, and a brief in mode RUN with the task name. Do not start a new tester. A new tester must read the tests again.
+- Call the Task tool with `subagent_type: reviewer` and a brief with the goal, the acceptance criteria, the contract, the changed files, and the diff command. Do not include the coder reports. The review is independent. In a later round, pass the `task_id` of the reviewer and the changed files.
+- If the plan says that the change touches authentication, money, or concurrency, run the `jev check` calls of step 7.
 
-## 6. Check with Jev
+Do not wait for the test result before you start the review or the `jev check` calls.
 
-Run the `jev check` calls only for a change that touches authentication, money, or concurrency. For any other change, go to the last list of this step.
+## 6. Review
+
+The reviewer reads the diff and returns `APPROVE` or `CHANGES`. Each finding is `BLOCK` or `NOTE`. Read the test result and the review result together:
+
+- All tests pass and the review result is `APPROVE`: continue at step 7.
+- A test fails, or the review has a `BLOCK` finding: resume the coder that owns the file. Call the Task tool with `subagent_type: coder`, the `task_id` of that coder, the failure output, and the `BLOCK` findings. When the coder reports, repeat step 5. Do this at most 2 times. If a test still fails or a `BLOCK` finding remains, stop. Tell the user and include the output and the findings.
+- A `NOTE` finding does not start a new round. Keep it for the report.
+
+## 7. Check with Jev
+
+Do this step only for a change that touches authentication, money, or concurrency. For any other change, continue at step 8.
 
 Split every coder report into claims. Each claim is one fact that you can check. Make 5 to 25 claims in total. For each claim, read the exact file, config, or diff hunk that shows if the claim is true or false. Keep each evidence block under 2000 characters. Group the claims by the evidence that they share. Check each group with one call:
 
@@ -98,13 +110,12 @@ The output gives `unsupported` for each claim. `unsupported` is the probability 
 - `0.35 <= unsupported < 0.7`: the claim is UNCERTAIN. Note which evidence is missing.
 - `unsupported < 0.35`: the claim is OK.
 
-Read the test result and the claim results together:
+Read the claim results:
 
-- All tests pass, and no claim is FLAG or the Jev check did not run: the result is PASS. Continue at step 7.
-- A test fails: resume the coder that owns the file. Call the Task tool with `subagent_type: coder`, the `task_id` of that coder, and the failure output. When the coder reports, repeat step 5. Do this at most 2 times. If a test still fails, stop. Tell the user and include the output.
+- No claim is FLAG: the result is PASS. Continue at step 8.
 - One or more claims are FLAG: the result is ESCALATE. Resume the member that made the flagged claim, with the `task_id` of that member, the flagged claims, and the full file. When the member reports, repeat step 5. Do this at most 2 times. If a claim is still flagged, tell the user and include the flagged claims.
 
-## 7. Report to the user
+## 8. Report to the user
 
 Tell the user:
 
@@ -112,6 +123,7 @@ Tell the user:
 - The files that changed.
 - The test results.
 - The screenshot folder.
+- The review result and each `NOTE` finding.
 - The Jev result, the number of flagged claims, and the number of uncertain claims, when the Jev check ran.
 
 Design decisions and this summary stay with you.

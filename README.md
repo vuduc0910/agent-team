@@ -1,6 +1,6 @@
 # agent-team
 
-A Claude Code plugin for the **Leader–Member** working style. The Leader is the main session on fable or opus. It analyzes, prioritizes with `jev rank`, dispatches up to 5 coders in parallel alongside a Playwright tester, checks the integration itself, verifies risky changes with `jev-verifier`, and logs every step to SQLite.
+A Claude Code plugin for the **Leader–Member** working style. The Leader is the main session on fable or opus. It analyzes, prioritizes with `jev rank`, dispatches up to 5 coders in parallel alongside a Playwright tester, checks the integration itself, has an independent Opus reviewer read the diff, verifies risky changes with `jev-verifier`, and logs every step to SQLite.
 
 Full graph and step table: [docs/flow.md](docs/flow.md).
 
@@ -49,10 +49,11 @@ Or just give a task. The rules in `rules/LEADER.md` are injected into every sess
 ## Files
 
 - `rules/LEADER.md`: the Leader's rules, injected by the SessionStart hook.
-- `skills/delegate/SKILL.md`: the 7-step pipeline.
+- `skills/delegate/SKILL.md`: the 8-step pipeline.
 - `agents/research.md`: clarifies an unclean task, read-only, opus, has the codegraph tools.
 - `agents/coder.md`: implements a brief, opus, up to 5 in parallel on disjoint files, preloads the `ponytail:ponytail` and `caveman:caveman` skills.
 - `agents/tester.md`: Playwright, modes WRITE and RUN, sonnet.
+- `agents/reviewer.md`: independent review of the diff, read-only, opus, effort high. It does not see the coder reports.
 - `hooks/hooks.json`: SessionStart, PreToolUse and PostToolUse on `Agent`, SubagentStop, Stop.
 - `scripts/log_agent.py`: SQLite writer with token accounting. `python3 scripts/log_agent.py --selftest` to check it.
 - `docs/flow.md`, `docs/flow.png`: the Mermaid graph, its PNG render, and the step table.
@@ -79,6 +80,7 @@ Multi-agent work is slower than one agent on a small task. Every member starts w
 - The verifier runs only for a change that touches authentication, money, or concurrency, and then in the same message as the test run. Other changes skip that phase.
 - Coder and tester set `experimental.cacheTtl: 1h` in their frontmatter. A member that the Leader resumes after more than 5 minutes still reads its prefix from the cache. Claude Code ignores `1h` while a subscription is using usage credits. `"subagentPromptCacheTtl": "1h"` in settings does the same for every subagent.
 - The Playwright config sets `fullyParallel: true` and `webServer.reuseExistingServer: true`.
+- The reviewer runs in the same message as the test run. It adds a round only when it returns a `BLOCK` finding.
 - The Leader holds the context but does not copy code into briefs. A brief carries the contract, the conventions, and exact `path:start-end` ranges. Each member reads those ranges in one message and searches nothing. Copied code would leave the Leader as output tokens, the slowest and most expensive kind.
 
 - With codegraph in the project, the Leader calls `codegraph_context` and `codegraph_callers` and reads only the ranges the graph returns. Set it up once per project:
@@ -89,6 +91,8 @@ codegraph init . && codegraph index .
 
 - Every member preloads the `caveman` skill and writes terse: answer first, no filler, payload verbatim. Output tokens cost five times an input token, and the Leader reads every report, so a shorter report saves twice.
 - The coder preloads the `ponytail` skill: smallest diff, reuse before new code, no abstraction without a second use. It costs about one to two thousand tokens per coder and returns them as shorter code and shorter reports.
+
+An independent reviewer reads every change. It gets the goal, the acceptance criteria, the contract, the changed files and the diff command, but not the coder reports, so it judges the code and not the coders' account of it. It marks each finding `BLOCK` or `NOTE`. A `BLOCK` finding sends the file back to its coder, at most 2 times.
 
 The Leader owns the integration. Before the briefs go out, it writes a contract: every function name and signature, type, route, selector, and expected state at each boundary between two members. Every brief carries the contract. Coders implement it exactly and do not explore. The tester writes the tests from it while the coders work. When the coders report, the Leader checks each boundary and runs the build before any test runs.
 
